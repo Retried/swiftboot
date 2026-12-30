@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8.5",
+  "package": "dev.swiftboot.game.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "swiftboot.refmap.json",
+  "client": [
+    "MinecraftMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

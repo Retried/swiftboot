@@ -1,0 +1,114 @@
+import org.apache.tools.ant.filters.ReplaceTokens
+
+plugins { id 'net.neoforged.moddev.legacyforge' version '2.0.151' }
+
+version = "${mod_version}+forge.1.19.2"
+base { archivesName = 'swiftboot' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// Only the part that speeds up loading: no Windows DLL, early menu, faster reloads or patches of other mods.
+// Everything else comes from the 1.20.1 version, src only has what differs.
+def common = rootProject.file('common/src')
+def forge = rootProject.file('forge/src')
+def sharedEarly = objects.sourceDirectorySet('sharedEarly', 'early code shared with Forge 1.20.1').srcDirs("$common/early/java", "$forge/early/java")
+sharedEarly.exclude(
+    // replaced here
+    '**/LoaderPatches.java', '**/EarlyService.java', '**/NativeCode.java', '**/Settings.java', '**/Startup.java',
+    // for features this version doesn't have
+    '**/BufferedZipPatch.java', '**/EarlyMenuSafety.java', '**/FabricJars.java', '**/FabricModCheckPatch.java', '**/WindowTextPatch.java', '**/WindowTimer.java')
+def sharedTests = objects.sourceDirectorySet('sharedTests', 'tests shared with the other loaders').srcDirs("$common/test/java", "$forge/test/java")
+sharedTests.include '**/ResourceIndexTest.java', '**/WorkersTest.java', '**/PackageNamesTest.java', '**/ConstructionOrderTest.java', '**/TestUtil.java'
+
+def mixinConfigs = ['swiftboot.progress.mixins.json']
+
+sourceSets {
+    // service and agent classes, loaded by ModLauncher and not remapped
+    early {
+        java.source sharedEarly
+        resources.srcDir "$forge/early/resources"
+    }
+}
+sourceSets.early.compileClasspath += sourceSets.main.compileClasspath
+sourceSets.test {
+    java.source sharedTests
+    compileClasspath = sourceSets.early.output + sourceSets.early.compileClasspath
+    runtimeClasspath = output + compileClasspath
+}
+
+legacyForge {
+    version = '1.19.2-43.5.2'
+    mods { swiftboot { sourceSet sourceSets.main } }
+}
+
+repositories {
+    mavenCentral()
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+configurations { testMods { transitive = false } }
+dependencies {
+    // only for tests, by Modrinth version id: Clumps, FerriteCore, Jade, Just Enough Items, ModernFix, Mouse Tweaks, Moonlight, Farmer's Delight
+    ['clumps:3GURrv52', 'ferrite-core:CtXsUUz6', 'jade:kp0HjPre', 'jei:oLTnMmIi', 'modernfix:FqoRZlrr', 'mouse-tweaks:Un7oJEL8', 'moonlight:4R7I44b3',
+     'farmers-delight:rFTKVUtq'].each { testMods "maven.modrinth:$it" }
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+}
+mixin {
+    add sourceSets.main, 'swiftboot.refmap.json'
+    mixinConfigs.each { config it }
+}
+
+processResources {
+    from(rootProject.file('common/icon.png')) { rename { 'swiftboot.png' } }
+    def values = [version: project.version]
+    inputs.properties values
+    filesMatching('META-INF/mods.toml') { expand values }
+}
+
+jar {
+    archiveClassifier = 'game'
+    manifest.attributes('MixinConfigs': mixinConfigs.join(','))
+}
+
+// the released jar: early service with the remapped mod nested inside
+def fullJar = tasks.register('fullJar', Jar) {
+    archiveClassifier = ''
+    destinationDirectory = layout.buildDirectory.dir('release')
+    from sourceSets.early.output
+    // a copy for launchers, they don't look for the name and icon in the nested mod
+    from(tasks.named('processResources')) { include 'META-INF/mods.toml', 'swiftboot.png' }
+    from(rootProject.files('LICENSE', 'LICENSE.GPL')) { into 'META-INF' }
+    // same layout as the loader's own Jar-in-Jar
+    into('META-INF/jarjar') {
+        from(tasks.named('reobfJar')) { rename { 'swiftboot-game.jar' } }
+        from(rootProject.file('common/jarjar')) { filter(ReplaceTokens, tokens: [VERSION: project.version.toString(), OBFUSCATED: 'true']) }
+    }
+    inputs.property 'version', project.version
+    manifest.attributes('Automatic-Module-Name': 'swiftboot.early', 'Launcher-Agent-Class': 'dev.swiftboot.agent.Agent', 'Premain-Class': 'dev.swiftboot.early.JvmStart',
+                        'Can-Retransform-Classes': 'true', 'Implementation-Version': project.version)
+}
+tasks.named('assemble') { dependsOn fullJar }
+
+// tests are plain main classes, some run on real mods
+def testModsFolder = tasks.register('testModsFolder', Sync) {
+    from configurations.testMods
+    into layout.buildDirectory.dir('testMods')
+}
+def programs = ['early.ConstructionOrderTest', 'early.PackageNamesTest', 'early.ResourceIndexTest', 'early.SettingsTest', 'early.WorkersTest', 'agent.PatchesTest'].collect { program ->
+    tasks.register("run${program.tokenize('.').last()}", JavaExec) {
+        group = 'verification'
+        mainClass = "dev.swiftboot.$program"
+        classpath = sourceSets.test.runtimeClasspath
+        javaLauncher = javaToolchains.launcherFor(java.toolchain)
+        jvmArgs '--add-opens', 'java.base/java.util.jar=ALL-UNNAMED', '--add-opens', 'java.base/java.lang.invoke=ALL-UNNAMED',
+                '--add-exports', 'java.base/sun.security.util=ALL-UNNAMED'
+        dependsOn testModsFolder
+        systemProperty 'swiftboot.mods', layout.buildDirectory.dir('testMods').get().asFile.path
+    }
+}
+tasks.named('test') {
+    enabled = false
+    dependsOn programs
+}
