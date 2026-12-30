@@ -63,8 +63,15 @@ jobs:
           name: Swiftboot for Forge 1.20.1
           path: forge/build/release/*.jar
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        # skipped until the module is on the branch
+        if: hashFiles('forge-1.19.2/build.gradle') != ''
+        with:
+          name: Swiftboot for Forge 1.19.2
+          path: forge-1.19.2/build/release/*.jar
+          if-no-files-found: error
 
-  # publishes a release when the version on main is new
+  # publishes a release when mod_version on main has no tag yet
   release:
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -78,22 +85,28 @@ jobs:
         with:
           pattern: Swiftboot for *
           path: files
-      - name: Create the release if this version has none
+      - name: Create the release if this version has no tag
         env:
           GH_TOKEN: ${{ github.token }}
+          # a fork, so don't let gh pick the original repository
+          GH_REPO: ${{ github.repository }}
         run: |
           tag=$(sed -n 's/^mod_version=//p' gradle.properties | tr -d '[:space:]')
-          if [ -n "$(gh release list --limit 1000 --json tagName --jq ".[] | select(.tagName == \"$tag\") | .tagName")" ]; then
-            echo "$tag is already released"
+          [ -n "$tag" ] || { echo "::error::No mod_version in gradle.properties"; exit 1; }
+          # tags, not releases: the fork has the original's tags without their releases
+          tags=$(git ls-remote --tags origin "refs/tags/$tag")
+          if [ -n "$tags" ]; then
+            echo "::notice::Tag $tag already exists, raise mod_version in gradle.properties to publish a release"
             exit 0
           fi
+          expected=3
+          [ ! -f forge-1.19.2/build.gradle ] || expected=4
           assets=()
           for folder in files/*/; do
             jars=("$folder"*.jar)
-            [ -f "${jars[0]}" ] && [ ${#jars[@]} -eq 1 ] || { echo "Expected one file in $folder"; exit 1; }
+            [ -f "${jars[0]}" ] && [ ${#jars[@]} -eq 1 ] || { echo "::error::Expected one file in $folder"; exit 1; }
             assets+=("${jars[0]}#$(basename "$folder")")
           done
-          [ ${#assets[@]} -eq 3 ] || { echo "Expected three files"; exit 1; }
-          git log -1 --format=%B > notes.md
-          gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --notes-file notes.md \
+          [ ${#assets[@]} -eq "$expected" ] || { echo "::error::Expected $expected files, found ${#assets[@]}"; exit 1; }
+          gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --generate-notes \
             --title "Swiftboot $tag"
