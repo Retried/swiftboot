@@ -18,7 +18,7 @@
 2. Put the jar in your `mods` folder.
 3. Install [ModernFix](https://modrinth.com/mod/modernfix) and launch Minecraft.
 
-Client-side · NeoForge 1.21.1 · Forge 1.20.1 · Fabric 1.21.1 (Loader 0.16.10+)
+Client-side · NeoForge 1.21.1 · Forge 1.20.1 · Forge 1.19.2 (43.5.2, [startup only](#forge-1192)) · Fabric 1.21.1 (Loader 0.16.10+)
 
 You'll get the full speedup on your second launch. If you change your mods or update Swiftboot, it'll rebuild the cache the next time you launch Minecraft.
 
@@ -75,6 +75,13 @@ You can remove Swiftboot at any time without affecting your worlds.
 
 **Internet access.** If you use Xaero's maps, Swiftboot downloads their version and supporter lists from `data.chocolateminecraft.com` earlier than usual. It skips this if you've disabled internet access in Xaero's settings. Swiftboot makes no other internet requests.
 
+## Forge 1.19.2
+
+This version only has the part that finds and loads mods faster. It has no Windows DLL, early menu, start timer, faster resource reloads, settings screen or patches of other mods.
+
+- It doesn't change ModernFix's settings. Dynamic resources stay as you or the modpack set them.
+- `skipRepeatedCodeChecks` is its only setting and is off by default. Edit `config/swiftboot.properties` to turn it on.
+
 ## Settings
 
 <details>
@@ -108,7 +115,7 @@ To launch once without Swiftboot, add `-Dswiftboot.disable=true`.
 
 Run `./gradlew build` with JDK 21, plus JDK 17 for Forge. For the Windows DLL, build [native](native/README.md) first.
 
-The jars are in `neoforge/build/release`, `fabric/build/release` and `forge/build/release`.
+The jars are in `neoforge/build/release`, `fabric/build/release`, `forge/build/release` and `forge-1.19.2/build/release`. The Forge 1.19.2 jar doesn't need the DLL: `./gradlew :forge-1.19.2:build`.
 
 </details>
 

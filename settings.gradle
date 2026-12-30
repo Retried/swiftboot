@@ -8,4 +8,4 @@ pluginManagement {
 rootProject.name = 'swiftboot'
 // common isn't a project, the loaders compile its sources themselves:
 // main is for all of them, early and forges only for NeoForge and Forge
-include 'neoforge', 'fabric', 'forge'
+include 'neoforge', 'fabric', 'forge', 'forge-1.19.2'
